@@ -77,7 +77,7 @@ What the code does, precisely. `README.md` is the short version.
   and passed as `sessionId` to the first process, or `resume` once the session has a transcript
   (`getSessionInfo` finds it). History is read with `getSessionMessages`.
 - One `query()` per running conversation, in streaming input mode (an `InputQueue`), so messages
-  sent while a turn runs go straight to Claude Code, which queues them. Options:
+  can be sent while a turn runs (see Interrupt). Options:
   `tools` and `systemPrompt` = the `claude_code` preset; `settingSources: ['user','project','local']`;
   `skills: 'all'`; `permissionMode` from the conversation's settings;
   `allowDangerouslySkipPermissions: true` (so bypass can be chosen mid-session);
@@ -131,7 +131,19 @@ What the code does, precisely. `README.md` is the short version.
   anything else → a permission prompt: *Allow*, *Always allow* (returns the CLI's suggestions as
   `updatedPermissions`; only when it offered some), *Deny* (denies and interrupts), or deny with a
   note (the note goes to the agent, the turn continues). A request whose signal aborts is removed.
-- Interrupt: `query.interrupt()`; the turn's result shows as *Interrupted*.
+- Interrupt: `query.interrupt()`; the turn's result shows as *Interrupted*. Claude Code stops the
+  reply being written and the tools running (a command is killed, a subagent stopped).
+- A message the user sends while a turn runs interrupts it and, once that turn's result is in,
+  starts the next turn, so Claude reads it at once; the status stays `running` throughout, so the
+  review loop does not take it for a turn that ended. Messages sent meanwhile wait for the same
+  result. If the result does not come within 5 s, the message goes anyway and joins the turn.
+  Left alone: while compacting (the next request would compact again first), and relayed review
+  messages (the agent may be mid-way through the work the finding is about). Such a message goes
+  to Claude Code during the turn, which hands it to the model with the next tool results, as soon
+  as the step in progress (a command, a subagent, a reply being written) ends; it shows as
+  *Queued* until Claude Code reports it delivered or the turn ends. (Claude Code's own `priority:
+  'now'` is not used: it cuts a reply being written but lets a running command finish, then ends
+  the turn without the model seeing its result.)
 - Title: the session's custom title or summary (`getSessionInfo`, refreshed after each turn);
   before that, the first line of the first message. Rename uses `renameSession`.
 - Context meter: input + cache + output tokens of the last main-thread assistant message over the
@@ -151,8 +163,9 @@ What the code does, precisely. `README.md` is the short version.
   while it streams, `result`, `children` = what a subagent started by it did), `compact`,
   `command_output`, `notice` (info or error), `turn` (the end of a turn that got a reply:
   `startedAt`, `finishedAt`, `messageId`), `fork` (the end of a fork's copy).
-- Turns: a turn starts with a user message sent while none runs (one sent during a turn joins
-  it), when Claude Code starts one by itself, or with the next queued turn; it ends at the
+- Turns: a turn starts with a user message sent while none runs or that interrupted one (one
+  relayed, or sent while compacting, joins the turn), when Claude Code starts one by itself, or
+  with the next queued turn; it ends at the
   `result` (or when the process stops or fails). Its main-thread assistant messages and tool
   results move its finish time and `messageId` (the message's uuid). A turn with none gets no
   `turn` item. Stored sessions use the messages' `timestamp`s (in `getSessionMessages`' results,

@@ -75,6 +75,8 @@ interface Pending {
 
 /** How often streamed text is flushed to the UI. */
 const FLUSH_MS = 40
+/** How long a message the user sent waits for the turn it interrupted to end before joining it instead. */
+const CUT_TIMEOUT_MS = 5000
 const UNTITLED = 'New conversation'
 /**
  * Claude Code's command that switches the model. A conversation with messages keeps its
@@ -97,6 +99,8 @@ export class Conversation {
   private stderr: string[] = []
   private lastActivity = Date.now()
   private interrupting = false
+  /** A message the user sent interrupted the running turn and waits for it to end; settles false when the process was stopped instead. */
+  private cut: { ended: Promise<boolean>; settle: (proceed: boolean) => void } | null = null
   /** Settles when the last Claude Code process this conversation started has exited. */
   private exited: Promise<void> = Promise.resolve()
   /** The failed request reported in this turn, so the turn's result does not repeat it. */
@@ -184,13 +188,14 @@ export class Conversation {
     if (new RegExp(`^/${MODEL_COMMAND}(\\s|$)`).test(text.trim())) throw new Error('Change the model in the model menu (a conversation with messages continues on another model as a fork)')
     if (this.meta.title === UNTITLED && text.trim()) this.meta.title = firstLine(text)
     this.meta.draft = ''
-    await this.deliver(text, images)
+    await this.deliver(text, images, true)
   }
 
   /** Sends a message Kumi Code wrote, such as a relayed review finding. The draft stays. */
   async relay(text: string): Promise<void> {
     await this.load()
-    await this.deliver(text, [])
+    // Not interrupting: the agent may be mid-way through the work the finding is about.
+    await this.deliver(text, [], false)
   }
 
   toolInput(id: string): { name: string; input: Record<string, unknown> } | undefined {
@@ -203,11 +208,19 @@ export class Conversation {
     this.emitMeta()
   }
 
-  private async deliver(text: string, images: ImageData[]): Promise<void> {
+  /**
+   * With `interrupt`, a message sent while a turn runs interrupts it and starts the next turn,
+   * so Claude reads it at once. Otherwise Claude Code holds it until the step in progress ends
+   * (a command, a subagent, a reply being written), then hands it over within the turn.
+   */
+  private async deliver(text: string, images: ImageData[], interrupt: boolean): Promise<void> {
+    // Compaction is let finish: the next request would only compact again first.
+    if (interrupt && this.meta.status === 'running' && !this.meta.compacting && !(await this.cutTurn())) return
     this.meta.waiting = false
     const uuid = randomUUID()
     const at = Date.now()
-    const running = this.meta.status === 'running'
+    // After a cut the status stays running, but with no turn: this message starts the next one.
+    const running = this.meta.status === 'running' && this.transcript.turnStartedAt !== null
     this.transcript.addUser(uuid, text, images, running, at)
     if (!running) this.transcript.startTurn(at)
     this.lastActivity = Date.now()
@@ -228,6 +241,33 @@ export class Conversation {
     if (!this.q || this.meta.status !== 'running') return
     this.interrupting = true
     await this.q.interrupt()
+  }
+
+  /**
+   * Interrupts the running turn for a message the user sent; messages sent meanwhile wait for
+   * the same turn. Resolves true when the message can go, false when the process was stopped.
+   * If the turn has not ended in time, the message goes anyway and joins it.
+   */
+  private cutTurn(): Promise<boolean> {
+    if (this.cut) return this.cut.ended
+    let settle!: (proceed: boolean) => void
+    const ended = new Promise<boolean>((resolve) => (settle = resolve))
+    const timer = setTimeout(() => this.settleCut(true), CUT_TIMEOUT_MS)
+    this.cut = {
+      ended,
+      settle: (proceed) => {
+        clearTimeout(timer)
+        settle(proceed)
+      },
+    }
+    this.interrupt().catch(() => this.settleCut(true))
+    return ended
+  }
+
+  private settleCut(proceed: boolean): void {
+    const cut = this.cut
+    this.cut = null
+    cut?.settle(proceed)
   }
 
   respond(requestId: string, response: RequestResponse): void {
@@ -295,12 +335,14 @@ export class Conversation {
     this.q?.close()
     this.q = null
     this.input = null
+    this.interrupting = false
     if (this.meta.status !== 'error') this.meta.status = 'cold'
     this.meta.compacting = false
     this.transcript.endStreams()
     this.transcript.endTurn()
     this.flush()
     this.emitMeta()
+    this.settleCut(false)
     return this.exited
   }
 
@@ -449,7 +491,9 @@ export class Conversation {
         if (more) this.transcript.startTurn(Date.now())
         this.updateContextWindow(msg.modelUsage)
         this.flush()
-        this.setStatus(more ? 'running' : 'idle')
+        // Running → idle → running would read as a turn that ended without the user, e.g. to the review loop.
+        if (this.cut) this.settleCut(true)
+        else this.setStatus(more ? 'running' : 'idle')
         void this.refreshTitle()
         return
       }
@@ -581,6 +625,7 @@ export class Conversation {
     this.q = null
     this.input?.end()
     this.input = null
+    this.interrupting = false
     for (const pending of this.pending.values()) pending.resolve({ behavior: 'deny', message: 'Claude Code stopped.', interrupt: true })
     this.pending.clear()
     this.meta.requests = []
@@ -590,6 +635,8 @@ export class Conversation {
     this.transcript.endTurn()
     this.flush()
     this.setStatus('error')
+    // The message starts a new process, as any message after a failure does.
+    this.settleCut(true)
   }
 
   private setStatus(status: ConversationMeta['status']): void {

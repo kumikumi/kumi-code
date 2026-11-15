@@ -150,7 +150,7 @@
     bind:this={box}
     bind:value={() => text, (value) => ((text = value), (selected = 0))}
     rows="1"
-    placeholder={running ? 'Message Claude (queued until the current step ends)…' : 'Message Claude…'}
+    placeholder={running ? 'Message Claude (sending interrupts the current step)…' : 'Message Claude…'}
     {onkeydown}
     onpaste={(e) => addImages(e.clipboardData?.files, e)}
   ></textarea>
