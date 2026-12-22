@@ -28,8 +28,8 @@ const drawn = (width, height, type) =>
     [width, height, type],
   )
 
-// Claude Code scales the sent image down to 2000×1333 and keeps it WebP, which the main process
-// cannot read, so copying it goes through PNG.
+// Claude Code scales the sent image down, to a size that varies by version, and keeps it WebP,
+// which the main process cannot read, so copying it goes through PNG.
 const sent = await drawn(2400, 1600, 'image/webp')
 const file = join(cwd, 'chart.png')
 writeFileSync(file, Buffer.from(await drawn(800, 500, 'image/png'), 'base64'))
@@ -47,6 +47,13 @@ const stored = (await readFile(transcriptFile(id), 'utf8'))
   .flatMap((r) => (r.type === 'user' && Array.isArray(r.message?.content) ? r.message.content.filter((b) => b.type === 'image') : []))
 const shown = snap.items.find((i) => i.kind === 'user').images
 check(stored.length === 1 && shown.length === 1 && shown[0].data === stored[0].source.data, "the sent image is Claude Code's copy, not the one sent")
+const [width, height] = await page.evaluate(async (data) => {
+  const img = new Image()
+  img.src = `data:image/webp;base64,${data}`
+  await img.decode()
+  return [img.naturalWidth, img.naturalHeight]
+}, stored[0].source.data)
+check(width < 2400 && Math.abs(width / height - 1.5) < 0.01, `Claude Code scaled the sent image down (${width}×${height})`)
 
 /** Opens the viewer from `thumb`; returns the shown image's natural and rendered size, then closes it with Escape. */
 async function view(thumb) {
@@ -63,8 +70,8 @@ async function view(thumb) {
 
 const sentThumb = page.locator('.item.user .image-thumb')
 const sentView = await view(sentThumb)
-check(sentView.natural.join('×') === '2000×1333' && sentView.fits, `a sent image opens at the ${sentView.natural.join('×')} Claude has and fits the window`)
-check(sentView.caption === '2000 × 1333 WEBP', `the viewer says its size and format (${sentView.caption})`)
+check(sentView.natural.join('×') === `${width}×${height}` && sentView.fits, `a sent image opens at the ${sentView.natural.join('×')} Claude has and fits the window`)
+check(sentView.caption === `${width} × ${height} WEBP`, `the viewer says its size and format (${sentView.caption})`)
 await page.locator('.item.tool .tool-head', { hasText: 'Read' }).click()
 const toolThumb = page.locator('.item.tool .image-thumb')
 await toolThumb.waitFor()
@@ -100,8 +107,8 @@ await sentThumb.click({ button: 'right' })
 await waitUntil(page, 'a right click on a sent image asks for a menu', async () => (await app.evaluate(() => globalThis.popups.length)) === 1)
 check(JSON.stringify(await labels()) === JSON.stringify(['Copy Image', 'Save Image As…']), `a sent image's menu offers Copy and Save (${await labels()})`)
 await click('Copy Image')
-await waitUntil(page, 'the copy reaches the clipboard', async () => (await clipboardSize())?.width === 2000)
-check(true, 'Copy Image puts the WebP image on the clipboard as a 2000×1333 PNG')
+await waitUntil(page, 'the copy reaches the clipboard', async () => (await clipboardSize())?.width === width)
+check(true, `Copy Image puts the WebP image on the clipboard as a ${width}×${height} PNG`)
 
 await toolThumb.click({ button: 'right' })
 await waitUntil(page, 'a right click on a Read image asks for a menu', async () => (await app.evaluate(() => globalThis.popups.length)) === 2)
@@ -129,7 +136,7 @@ await app.close()
 ;({ app, page } = await launch(userData))
 await page.waitForSelector('.item.user .image-thumb', { timeout: 30000 })
 const restored = await view(page.locator('.item.user .image-thumb'))
-check(restored.natural.join('×') === '2000×1333', `a restored conversation's sent image is the same (${restored.natural.join('×')})`)
+check(restored.natural.join('×') === `${width}×${height}`, `a restored conversation's sent image is the same (${restored.natural.join('×')})`)
 await page.locator('.item.tool .tool-head', { hasText: 'Read' }).click()
 check((await page.locator('.item.tool .image-thumb').count()) === 1, "a restored conversation's Read result shows its image")
 console.log(`screenshots: ${shots}`)

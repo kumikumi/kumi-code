@@ -276,5 +276,7 @@ await page.locator('.item.text code.file-ref', { hasText: 'src/mul.ts' }).click(
 await view.locator('.editor-tab.active .editor-tab-title', { hasText: /^mul\.ts$/ }).waitFor({ timeout: 5000 })
 check(true, "a file's path in inline code opens it too")
 
+// A tab of its own keeps the window open while the conversations are deleted.
+await page.evaluate(() => window.kumi.newTab())
 await deleteConversations(page)
 await app.close()
