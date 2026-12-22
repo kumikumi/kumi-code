@@ -11,6 +11,7 @@
   import type { FileContext } from './code/filerefs'
   import { CodeView } from './code/view.svelte'
   import Composer from './Composer.svelte'
+  import ContextEntry from './ContextEntry.svelte'
   import Icon from './Icon.svelte'
   import Dock from './Dock.svelte'
   import Item from './Item.svelte'
@@ -70,6 +71,9 @@
     }
     return null
   })
+  // The model gets it before the first message, so it goes above that, wherever the file has it.
+  const prompt = $derived(c.items.find((item) => item.kind === 'prompt')?.entry)
+  const isEmpty = $derived(c.items.every((item) => item.kind === 'prompt' || item.kind === 'entries'))
   const browser = $derived(c.browser)
   /** Files git sees changed, staged and unstaged. */
   const changeCount = $derived(code?.folder.status?.count ?? 0)
@@ -263,7 +267,8 @@
           onscroll={() => scroller && (stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < STICK_DISTANCE)}
         >
           <div class="transcript-inner">
-            {#if c.items.length === 0 && meta.status !== 'running'}<div class="empty">What should we work on?</div>{/if}
+            {#if isEmpty && meta.status !== 'running'}<div class="empty">What should we work on?</div>{/if}
+            {#if prompt}<div class="item context-prompt"><ContextEntry entry={prompt} conversationId={id} label={`${prompt.context?.[0]?.toUpperCase()}${prompt.context?.slice(1)}`} /></div>{/if}
             {#each c.items as item (item.id)}<Item {item} {cwd} conversationId={id} />{/each}
             {#if wrapUp?.ask}<NextStep conversationId={id} {wrapUp} />{/if}
             {#if meta.compacting}<div class="status-line">Compacting conversation…</div>

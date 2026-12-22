@@ -138,3 +138,49 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err)
 }
+
+/**
+ * A JSON value as indented text: an object as `key: value` lines, an array as `- item` lines,
+ * a one-line string quoted, a string with line breaks as a block of its lines. Strings longer
+ * than `max` characters are cut.
+ */
+export function formatValue(value: unknown, max = Infinity): string {
+  return inlineValue(value, max) ?? valueLines(value, '', max).join('\n')
+}
+
+/** The length of the longest string in a JSON value. */
+export function longestString(value: unknown): number {
+  if (typeof value === 'string') return value.length
+  const children = Array.isArray(value) ? value : isPlainObject(value) ? Object.values(value) : []
+  return children.reduce<number>((longest, child) => Math.max(longest, longestString(child)), 0)
+}
+
+/** A value that fits on its line; null for a string with line breaks or a non-empty array or object. */
+function inlineValue(value: unknown, max: number): string | null {
+  if (typeof value === 'string') return value.includes('\n') ? null : JSON.stringify(cutString(value, max))
+  if (Array.isArray(value)) return value.length === 0 ? '[]' : null
+  if (isPlainObject(value)) return Object.keys(value).length === 0 ? '{}' : null
+  return value === undefined ? 'undefined' : JSON.stringify(value)
+}
+
+function valueLines(value: unknown, indent: string, max: number): string[] {
+  if (typeof value === 'string') return cutString(value, max).split('\n').map((line) => indent + line)
+  if (Array.isArray(value)) return value.flatMap((item) => fieldLines('-', item, indent, max))
+  if (isPlainObject(value)) return Object.entries(value).flatMap(([key, field]) => fieldLines(`${key}:`, field, indent, max))
+  return [indent + String(value)]
+}
+
+/** A key or list item, with its value on the same line when it fits, else indented below. */
+function fieldLines(head: string, value: unknown, indent: string, max: number): string[] {
+  const inline = inlineValue(value, max)
+  return inline === null ? [indent + head, ...valueLines(value, `${indent}  `, max)] : [`${indent}${head} ${inline}`]
+}
+
+/** A string longer than `max` characters, cut, with how much is left out. */
+export function cutString(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max)}… (${value.length - max} more characters)` : value
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}

@@ -6,7 +6,7 @@ import { listConversations, recentProjects } from '../core/sessions'
 import { Store } from '../core/store'
 import type { ThemeId } from '@shared/themes'
 import { IPC } from '@shared/types'
-import type { BrowserAction, BrowserInput, EffortLevel, ImageData, ImageMenuTarget, PermissionMode, RequestResponse, TabStripGeometry, TerminalAction } from '@shared/types'
+import type { BrowserAction, BrowserInput, EffortLevel, ImageData, ImageMenuTarget, PermissionMode, RequestResponse, TabStripGeometry, TerminalAction, TranscriptEntry } from '@shared/types'
 import type { GitOp, MenuItem, SearchQuery, Source } from '@shared/code'
 import { ask, Code, showMenu } from './code'
 import { TabDrag } from './drag'
@@ -69,6 +69,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.setEffort, (_e, id: string, effort: EffortLevel) => workspace.conversation(id).setEffort(effort))
   ipcMain.handle(IPC.setPermissionMode, (_e, id: string, mode: PermissionMode) => workspace.conversation(id).setPermissionMode(mode))
   ipcMain.handle(IPC.setMemory, (_e, id: string, on: boolean) => workspace.conversation(id).setMemory(on === true))
+  ipcMain.handle(IPC.readEntry, (_e, id: string, entry: TranscriptEntry) => workspace.conversation(id).readEntry(entry))
   ipcMain.handle(IPC.setTheme, (_e, id: string, theme: ThemeId) => workspace.setTheme(id, theme))
   ipcMain.on(IPC.setDraft, (_e, id: string, draft: string) => workspace.conversation(id).setDraft(draft))
   ipcMain.handle(IPC.showConversation, (e, id: string) => workspace.showConversation(win(e), id))
@@ -165,6 +166,13 @@ function buildMenu(workspace: Workspace): Menu {
       submenu: [
         { role: 'reload' },
         { role: 'toggleDevTools' },
+        {
+          id: 'show-unsent',
+          label: 'Show Entries Not Sent to the Model',
+          type: 'checkbox',
+          checked: workspace.showUnsent,
+          click: (item) => workspace.setShowUnsent(item.checked),
+        },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

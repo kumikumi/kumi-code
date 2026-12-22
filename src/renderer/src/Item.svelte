@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { TranscriptItem } from '@shared/types'
   import { WRAP_UP_TOOL } from '@shared/wrap-up'
+  import ContextEntries from './ContextEntries.svelte'
   import FindingsCard from './FindingsCard.svelte'
   import Icon from './Icon.svelte'
   import Images from './Images.svelte'
@@ -134,10 +135,11 @@
 {:else if item.kind === 'compact'}
   <div class="item divider">
     <span>
-      Conversation compacted{#if item.trigger}
-        ({item.trigger}{item.preTokens ? `, ${Math.round(item.preTokens / 1000)}k tokens before` : ''}){/if}
+      Conversation compacted{item.trigger ? ` (${item.trigger}${item.preTokens ? `, ${Math.round(item.preTokens / 1000)}k tokens before` : ''})` : ''}: the model now works from a summary
     </span>
   </div>
+{:else if item.kind === 'entries'}
+  <ContextEntries entries={item.entries} compacted={item.compacted} {conversationId} />
 {:else if item.kind === 'command_output'}
   <pre class="item command-output">{item.text}</pre>
 {:else if item.kind === 'notice'}

@@ -1,13 +1,16 @@
 // Builds the transcript the UI shows from what the Agent SDK emits: stream events
 // while a reply is generated, complete assistant messages, tool results, and the
-// stored messages of a session that is opened again.
+// stored messages of a session that is opened again. The other entries of the
+// session's file go between them: what the model got besides, and bookkeeping (context.ts).
 //
 // Items are mutated in place and every change is recorded against the top-level
 // item it belongs to, so the caller can send the changed top-level items as one
 // batch. New top-level items are only ever appended.
 
 import type { ImageData, TaskInfo, ToolResult, TranscriptItem } from '@shared/types'
+import { ContextReader } from './context'
 import { parseRelay } from './review'
+import type { FileEntry, LocatedEntry } from './session-file'
 
 type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>
 type TextItem = Extract<TranscriptItem, { kind: 'text' | 'thinking' }>
@@ -38,6 +41,9 @@ interface StreamEvent {
   content_block?: Block
   delta?: { type: string; text?: string; thinking?: string; partial_json?: string }
 }
+
+/** Entries that record the system prompt. */
+const PROMPT_TYPES = ['api-request-shape', 'attachment: prompt_snapshot']
 
 export interface StoredMessage {
   type: 'user' | 'assistant' | 'system'
@@ -75,6 +81,8 @@ export class TranscriptBuilder {
   private readonly blocks = new Map<string, TranscriptItem>()
   /** Text and thinking items created by streaming, waiting for their complete message. */
   private readonly streamed = new Map<string, TextItem[]>()
+  private readonly context = new ContextReader()
+  private hasPrompt = false
   private counter = 0
 
   /** Whether the task list changed since the last call. */
@@ -169,6 +177,40 @@ export class TranscriptBuilder {
 
   addCompact(trigger: 'manual' | 'auto', preTokens: number): void {
     this.add({ kind: 'compact', id: this.nextId('compact'), trigger, preTokens }, null)
+  }
+
+  /** Entries of the session's file, read as Claude Code writes them. The messages among them come from the live stream instead. */
+  applyFileEntries(entries: LocatedEntry[]): void {
+    this.addFileEntries(entries.filter(({ entry }) => !shownAsMessage(entry)))
+  }
+
+  /** The entries from before the last compaction of a session that is opened again. */
+  addCompacted(entries: LocatedEntry[]): void {
+    if (entries.length === 0) return
+    // A reader of their own: what the model has now is news to the transcript, whatever it had then.
+    this.add({ kind: 'entries', id: this.nextId('entries'), entries: new ContextReader().read(entries), compacted: true }, null)
+  }
+
+  /**
+   * A run of file entries is one item, so they go into the last one when it holds such a run. The
+   * first system prompt gets an item of its own, which the view puts above the transcript.
+   */
+  private addFileEntries(located: LocatedEntry[]): void {
+    let entries = this.context.read(located)
+    const prompt = this.hasPrompt ? undefined : entries.find((e) => e.context !== null && PROMPT_TYPES.includes(e.type))
+    if (prompt) {
+      this.hasPrompt = true
+      this.add({ kind: 'prompt', id: this.nextId('prompt'), entry: prompt }, null)
+      entries = entries.filter((e) => e !== prompt)
+    }
+    if (entries.length === 0) return
+    const last = this.items.at(-1)
+    if (last?.kind === 'entries' && !last.compacted) {
+      last.entries.push(...entries)
+      this.touch(last)
+      return
+    }
+    this.add({ kind: 'entries', id: this.nextId('entries'), entries, compacted: false }, null)
   }
 
   /** Ends every stream in progress, e.g. after an interrupt. */
@@ -294,8 +336,10 @@ export class TranscriptBuilder {
    * A session's stored messages, as getSessionMessages returns them; its last turn ends with
    * them. A fork's copy of another conversation is the messages up to `fork.at`, and its last
    * one carries the time of the fork (forkSession stamps it so) in place of `fork.lastAt`.
+   * `between`: the session file's entries not shown as messages, by the message each follows ('' for none).
    */
-  applyHistory(messages: StoredMessage[], fork: ForkOrigin | null = null): void {
+  applyHistory(messages: StoredMessage[], fork: ForkOrigin | null = null, between: ReadonlyMap<string, LocatedEntry[]> = new Map()): void {
+    this.addFileEntries(between.get('') ?? [])
     const copied = fork ? messages.findLastIndex((m) => (timeOf(m) ?? 0) <= fork.at) : -1
     if (fork && copied === -1) this.addFork(fork)
     for (const [i, m] of messages.entries()) {
@@ -312,6 +356,7 @@ export class TranscriptBuilder {
           this.applyStoredUserText(m.uuid, message, at)
         }
       }
+      this.addFileEntries(between.get(m.uuid) ?? [])
       if (fork && i === copied) {
         this.endTurn()
         this.addFork(fork)
@@ -326,11 +371,8 @@ export class TranscriptBuilder {
 
   /** A stored user message other than tool results. A prompt, and a background task's notification, start a turn. */
   private applyStoredUserText(uuid: string, message: ApiMessage, at: number | null): void {
-    const blocks: Block[] = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : (message.content ?? [])
-    const text = blocks
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text ?? '')
-      .join('\n')
+    const blocks = blocksOf(message.content)
+    const text = textOf(blocks)
     const images = blocks.flatMap((b) => imageOf(b))
     const stored = classifyStoredUserText(text)
     switch (stored.kind) {
@@ -354,6 +396,7 @@ export class TranscriptBuilder {
         this.add({ kind: 'compact', id: uuid, trigger: null, preTokens: null }, null)
         return
       case 'hidden':
+        // Its entry of the session's file shows it.
         return
     }
   }
@@ -450,6 +493,26 @@ export function classifyStoredUserText(raw: string): StoredUserText {
   if (text.startsWith('[Request interrupted by user')) return { kind: 'interrupted' }
   if (text.startsWith('This session is being continued from a previous conversation')) return { kind: 'compact' }
   return { kind: 'user', text: raw }
+}
+
+/** Whether the transcript shows an entry of the session's file as a message: a prompt, a reply, a tool call or result, a command or its output. A compaction's summary goes in as an entry, after its divider. */
+export function shownAsMessage(entry: FileEntry): boolean {
+  if (entry.type === 'assistant') return true
+  if (entry.type !== 'user' || entry.isMeta === true) return false
+  const blocks = blocksOf(entry.message?.content)
+  return blocks.some((b) => b.type === 'tool_result') || !['hidden', 'compact'].includes(classifyStoredUserText(textOf(blocks)).kind)
+}
+
+function blocksOf(content: unknown): Block[] {
+  if (typeof content === 'string') return [{ type: 'text', text: content }]
+  return Array.isArray(content) ? (content as Block[]) : []
+}
+
+function textOf(blocks: Block[]): string {
+  return blocks
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text ?? '')
+    .join('\n')
 }
 
 function toolResult(block: Block): ToolResult {

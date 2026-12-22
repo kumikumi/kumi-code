@@ -37,6 +37,7 @@ const api: KumiApi = {
   setEffort: (id, effort) => ipcRenderer.invoke(IPC.setEffort, id, effort),
   setPermissionMode: (id, mode) => ipcRenderer.invoke(IPC.setPermissionMode, id, mode),
   setMemory: (id, on) => ipcRenderer.invoke(IPC.setMemory, id, on),
+  readEntry: (id, entry) => ipcRenderer.invoke(IPC.readEntry, id, entry),
   setTheme: (id, theme) => ipcRenderer.invoke(IPC.setTheme, id, theme),
   setDraft: (id, draft) => ipcRenderer.send(IPC.setDraft, id, draft),
   showConversation: (id) => ipcRenderer.invoke(IPC.showConversation, id),

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { TranscriptItem } from '@shared/types'
+import type { FileEntry, LocatedEntry } from './session-file'
 import { classifyStoredUserText, TranscriptBuilder } from './transcript'
 
 const start = (id: string) => ({ type: 'message_start', message: { id } })
@@ -119,6 +121,58 @@ describe('TranscriptBuilder', () => {
     expect(t.items.map((i) => i.kind)).toEqual(['user', 'text', 'tool', 'user', 'command_output'])
     expect(t.items[2]).toMatchObject({ result: { text: 'code' } })
     expect(t.items[3]).toMatchObject({ text: '/compact' })
+  })
+
+  describe('entries of the session file', () => {
+    const located = (...entries: FileEntry[]): LocatedEntry[] => entries.map((entry, at) => ({ entry, at, length: 1 }))
+    const reminder = { type: 'attachment', attachment: { type: 'date' }, rendered: [{ content: 'Today' }], renderedRole: 'system' }
+    const request = { type: 'api-request-shape', shape: { system: [{ type: 'text', text: 'You are an agent.' }], tools: [{ name: 'Bash' }] } }
+    const contexts = (item: TranscriptItem | undefined): unknown => item?.kind === 'entries' && item.entries.map((e) => e.context)
+
+    it('makes a run of entries one item, leaving out the messages the stream carries, and the system prompt its own', () => {
+      const t = new TranscriptBuilder()
+      t.addUser('u1', 'hi', [], false, 1)
+      t.applyFileEntries(located({ type: 'user', uuid: 'u1', message: { content: 'hi' } }, reminder, { type: 'user', isMeta: true, message: { content: '[Image: original 10x10]' } }))
+      t.applyFileEntries(located({ type: 'user', message: { content: '<system-reminder>x</system-reminder>' } }, { type: 'api-request' }))
+      expect(t.items.map((i) => i.kind)).toEqual(['user', 'entries'])
+      expect(contexts(t.items[1])).toEqual(['today’s date', 'image details', 'reminder', null])
+      t.applyStreamEvent(start('m1'), null)
+      t.applyStreamEvent(blockStart(0, { type: 'text', text: 'Hello' }), null)
+      t.applyFileEntries(
+        located(
+          { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Hello' }] } },
+          { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } },
+          request,
+          { type: 'cost-state' },
+        ),
+      )
+      expect(t.items.map((i) => i.kind)).toEqual(['user', 'entries', 'text', 'prompt', 'entries'])
+      expect(t.items[3]).toMatchObject({ entry: { at: 2, type: 'api-request-shape', context: 'system prompt and 1 tool' } })
+      t.applyFileEntries(located(request))
+      expect(contexts(t.items[4])).toEqual([null, null])
+    })
+
+    it('goes after the message each followed when a stored session is read, a summary after its divider', () => {
+      const t = new TranscriptBuilder()
+      const summary = { type: 'user', uuid: 's1', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation.' } }
+      t.addCompacted(located({ type: 'user', uuid: 'u0', message: { content: 'Before' } }, request))
+      t.applyHistory(
+        [
+          { type: 'user', uuid: 's1', parent_tool_use_id: null, message: summary.message },
+          { type: 'assistant', uuid: 'a1', parent_tool_use_id: null, message: { id: 'm1', content: [{ type: 'text', text: 'Hello.' }] } },
+          { type: 'user', uuid: 'u2', parent_tool_use_id: null, message: { role: 'user', content: 'How about now?' } },
+        ],
+        null,
+        new Map([
+          ['s1', located(summary, request)],
+          ['u2', located(reminder)],
+        ]),
+      )
+      expect(t.items.map((i) => i.kind)).toEqual(['entries', 'compact', 'prompt', 'entries', 'text', 'user', 'entries'])
+      expect(t.items[0]).toMatchObject({ compacted: true, entries: [{ type: 'user' }, { type: 'api-request-shape' }] })
+      expect(contexts(t.items[3])).toEqual(['summary of the conversation so far'])
+      expect(contexts(t.items[6])).toEqual(['today’s date'])
+    })
   })
 
   describe('turn timing', () => {

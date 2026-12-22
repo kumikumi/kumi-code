@@ -51,6 +51,8 @@ export interface StoredState {
   reviews: Record<string, Review>
   /** What the user last picked in the menus, which new conversations start with. Absent: never picked. */
   lastPicked?: Partial<Pick<StoredConversation, 'model' | 'effort' | 'permissionMode'>>
+  /** For debugging: transcripts also show the entries that were not sent to the model. Absent: they do not. */
+  showUnsent?: boolean
 }
 
 export class Store {

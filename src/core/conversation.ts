@@ -17,20 +17,24 @@ import { randomUUID } from 'node:crypto'
 import type {
   ConversationMeta,
   EffortLevel,
+  EntryContent,
   ImageData,
   ModelOption,
   PendingRequest,
   PermissionMode,
   Question,
   RequestResponse,
+  TranscriptEntry,
   TranscriptItem,
   UsageWindow,
 } from '@shared/types'
 import { modelRow } from '@shared/models'
 import { loginCommand } from './auth'
+import { contextText } from './context'
 import { agentEnvironment } from './environment'
 import { InputQueue } from './input-queue'
-import { TranscriptBuilder } from './transcript'
+import { entriesBetween, findSessionFile, SessionFile } from './session-file'
+import { shownAsMessage, TranscriptBuilder } from './transcript'
 import type { ForkOrigin, StoredMessage } from './transcript'
 
 export interface ConversationSettings {
@@ -112,6 +116,8 @@ export class Conversation {
   private contextModel: string | null = null
   /** The memory setting the running process started with: Claude Code reads it only when it starts. */
   private spawnedMemory: boolean | null = null
+  /** Claude Code's file of the session, read for the entries the SDK leaves out; null until it has written one. */
+  private file: SessionFile | null = null
 
   constructor(
     readonly id: string,
@@ -168,7 +174,9 @@ export class Conversation {
       if (!info) return
       const messages = await getSessionMessages(this.id, { dir: this.cwd })
       this.persisted = true
-      this.transcript.applyHistory(messages as StoredMessage[], this.fork)
+      const { compacted, between } = entriesBetween(this.sessionFile()?.read() ?? [], new Set(messages.map((m) => m.uuid)), shownAsMessage)
+      this.transcript.addCompacted(compacted)
+      this.transcript.applyHistory(messages as StoredMessage[], this.fork, between)
       this.transcript.takeTasksChanged()
       this.meta.tasks = this.transcript.tasks
       this.flush()
@@ -240,6 +248,8 @@ export class Conversation {
     // Compaction is let finish: the next request would only compact again first.
     if (interrupt && this.meta.status === 'running' && !this.meta.compacting && !(await this.cutTurn())) return
     this.meta.waiting = false
+    // Entries written after the last turn ended go before the message.
+    this.pullEntries()
     const uuid = randomUUID()
     const at = Date.now()
     // After a cut the status stays running, but with no turn: this message starts the next one.
@@ -465,6 +475,8 @@ export class Conversation {
       this.transcript.startTurn(Date.now())
       this.setStatus('running')
     }
+    // Claude Code writes what it adds to a request to the file before sending it, so it goes in before the reply.
+    if ((msg.type === 'stream_event' && msg.event.type === 'message_start') || msg.type === 'user' || msg.type === 'result') this.pullEntries()
     switch (msg.type) {
       case 'stream_event':
         this.transcript.applyStreamEvent(msg.event, msg.parent_tool_use_id)
@@ -623,6 +635,25 @@ export class Conversation {
       this.flush()
       this.emitMeta()
     })
+
+  private sessionFile(): SessionFile | null {
+    if (!this.file) {
+      const path = findSessionFile(this.id, this.cwd)
+      if (path) this.file = new SessionFile(path)
+    }
+    return this.file
+  }
+
+  /** Adds the entries Claude Code has written to the session's file since the last read. */
+  private pullEntries(): void {
+    this.transcript.applyFileEntries(this.sessionFile()?.read() ?? [])
+  }
+
+  readEntry(entry: TranscriptEntry): EntryContent {
+    const raw = this.sessionFile()?.entry(entry.at, entry.length)
+    if (!raw) throw new Error('Claude Code has no file of this conversation')
+    return { text: entry.context === null ? null : contextText(raw, entry.tools), raw }
+  }
 
   private updateContext(message: unknown): void {
     const { usage, model } = message as { usage?: Record<string, unknown>; model?: unknown }

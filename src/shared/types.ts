@@ -94,6 +94,32 @@ export type TranscriptItem =
   | { kind: 'turn'; id: string; startedAt: number; finishedAt: number; messageId: string }
   /** Where a fork's copy of another conversation ends. */
   | { kind: 'fork'; id: string; fromId: string; fromTitle: string }
+  /** The system prompt and tools the conversation started with (since its last compaction, when it is opened again). */
+  | { kind: 'prompt'; id: string; entry: TranscriptEntry }
+  /**
+   * A run of entries of Claude Code's session file that the transcript does not show as messages, in the
+   * file's order. compacted: everything before the last compaction, which the model no longer has.
+   */
+  | { kind: 'entries'; id: string; entries: TranscriptEntry[]; compacted: boolean }
+
+/** An entry of Claude Code's session file: what it is, and where, to read its content when the user opens it. */
+export interface TranscriptEntry {
+  /** Its line in the file, in bytes. */
+  at: number
+  length: number
+  /** As the file names it, e.g. "attachment: date". */
+  type: string
+  /** What the model got from it, in a few words; null when it got nothing. */
+  context: string | null
+  /** Of a request's tools, the ones that are news; absent: the entry is news as a whole. */
+  tools?: string[]
+}
+
+/** What an entry holds: the text the model got from it (null: none), and the entry as it is in the file. */
+export interface EntryContent {
+  text: string | null
+  raw: Record<string, unknown>
+}
 
 /** An entry of Claude Code's task list (TaskCreate, TaskUpdate, ...). */
 export interface TaskInfo {
@@ -382,6 +408,8 @@ export interface WindowState {
   windowId: number
   tabs: TabInfo[]
   activeTabId: string
+  /** For debugging: transcripts also show the entries that were not sent to the model. The same in every window. */
+  showUnsent: boolean
 }
 
 /** A tab strip's tabs in window content coordinates, for drag hit testing. */
@@ -426,6 +454,7 @@ export const IPC = {
   setEffort: 'conversation:set-effort',
   setPermissionMode: 'conversation:set-permission-mode',
   setMemory: 'conversation:set-memory',
+  readEntry: 'conversation:read-entry',
   setTheme: 'conversation:set-theme',
   setDraft: 'conversation:set-draft',
   showConversation: 'conversation:show',
@@ -521,6 +550,7 @@ export interface KumiApi extends CodeApi {
   setEffort(conversationId: string, effort: EffortLevel): Promise<void>
   setPermissionMode(conversationId: string, mode: PermissionMode): Promise<void>
   setMemory(conversationId: string, on: boolean): Promise<void>
+  readEntry(conversationId: string, entry: TranscriptEntry): Promise<EntryContent>
   setTheme(conversationId: string, theme: ThemeId): Promise<void>
   setDraft(conversationId: string, draft: string): void
   /** Switches to the conversation's tab, or opens it in a new tab of this window. */

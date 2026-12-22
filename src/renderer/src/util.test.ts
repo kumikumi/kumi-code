@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duration, fileSize, groupByDate, messageTime, relativeTime } from './util'
+import { duration, fileSize, formatValue, groupByDate, longestString, messageTime, relativeTime } from './util'
 
 describe('fileSize', () => {
   it('reads like Finder', () => {
@@ -80,5 +80,21 @@ describe('relativeTime', () => {
     expect(relativeTime(now - 9 * 86400_000, now)).toBe('9 days ago')
     expect(relativeTime(now - 75 * 86400_000, now)).toBe('3 months ago')
     expect(relativeTime(now - 800 * 86400_000, now)).toBe('2 years ago')
+  })
+})
+
+describe('formatValue', () => {
+  it('shows fields as lines, quoting one-line strings and giving multi-line ones their own lines', () => {
+    const entry = { type: 'attachment', attachment: { type: 'date' }, rendered: [{ content: '<r>\nToday\n</r>' }], n: 3, ok: true, none: null, empty: [] }
+    expect(formatValue(entry)).toBe(
+      ['type: "attachment"', 'attachment:', '  type: "date"', 'rendered:', '  -', '    content:', '      <r>', '      Today', '      </r>', 'n: 3', 'ok: true', 'none: null', 'empty: []'].join('\n'),
+    )
+    expect(formatValue('x')).toBe('"x"')
+  })
+
+  it('cuts long strings, and finds the longest', () => {
+    const entry = { data: 'abcdef', list: ['a\nbcdefgh'] }
+    expect(formatValue(entry, 3)).toBe(['data: "abc… (3 more characters)"', 'list:', '  -', '    a', '    b… (6 more characters)'].join('\n'))
+    expect(longestString(entry)).toBe(9)
   })
 })

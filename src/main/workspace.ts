@@ -196,7 +196,18 @@ export class Workspace {
   }
 
   windowState(entry: Win): WindowState {
-    return { windowId: entry.win.id, tabs: entry.tabs.map((t) => this.tabInfo(t)), activeTabId: entry.activeTabId }
+    return { windowId: entry.win.id, tabs: entry.tabs.map((t) => this.tabInfo(t)), activeTabId: entry.activeTabId, showUnsent: this.showUnsent }
+  }
+
+  get showUnsent(): boolean {
+    return this.opts.store.get().showUnsent === true
+  }
+
+  setShowUnsent(on: boolean): void {
+    this.opts.store.update((s) => {
+      s.showUnsent = on
+    })
+    for (const entry of this.windows.values()) this.sendWindowState(entry)
   }
 
   setStrip(entry: Win, strip: TabStripGeometry): void {

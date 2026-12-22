@@ -36,7 +36,9 @@ await waitUntil(page, 'the fork opens in a new tab', async () => (await activeCo
 const forkId = await activeConversation()
 await waitUntil(page, 'the fork shows the copy', async () => (await pane().locator('.fork-divider').count()) === 1)
 const copy = await snap(forkId)
-check(JSON.stringify(copy.items.map((i) => i.kind)) === JSON.stringify(['user', 'text', 'turn', 'fork']), `the fork has the conversation up to the turn (${copy.items.map((i) => i.kind).join(', ')})`)
+// Besides the messages, the copy has what Claude Code added to the context.
+const copied = copy.items.map((i) => i.kind).filter((kind) => kind !== 'prompt' && kind !== 'entries')
+check(JSON.stringify(copied) === JSON.stringify(['user', 'text', 'turn', 'fork']), `the fork has the conversation up to the turn (${copied.join(', ')})`)
 const copiedTurn = copy.items.find((i) => i.kind === 'turn')
 check(Math.abs(copiedTurn?.startedAt - turn.startedAt) < 2000 && Math.abs(copiedTurn?.finishedAt - turn.finishedAt) < 2000, `the copied turn keeps its times, not the fork's (started ${copiedTurn?.startedAt - turn.startedAt} ms, finished ${copiedTurn?.finishedAt - turn.finishedAt} ms from the source)`)
 check(copy.meta.model === MODEL && copy.meta.hasMessages, 'the fork keeps the model')

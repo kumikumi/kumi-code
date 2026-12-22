@@ -7,6 +7,8 @@ What the code does, precisely. `README.md` is the short version.
 - `src/core/` — no Electron imports.
   - `conversation.ts` — `Conversation`: one Claude Code session driven through the Agent SDK.
   - `transcript.ts` — `TranscriptBuilder`: SDK output and stored sessions → `TranscriptItem[]`.
+  - `session-file.ts` — `SessionFile`: Claude Code's file of a session, for the entries the SDK leaves out.
+  - `context.ts` — which of those entries the model got, what each is called, and the text it got.
   - `sessions.ts` — past conversations, recent projects, scratch folders.
   - `store.ts` — `Store`: Kumi Code's own state file.
   - `auth.ts` — login status via the bundled CLI (`claude auth status`).
@@ -36,7 +38,8 @@ What the code does, precisely. `README.md` is the short version.
   process and the renderer share), `wrap-up.ts` (reading a `wrap_up` call), `themes.ts` (the color
   themes; their colors are in the renderer's `styles.css`).
 - `src/renderer/` — Svelte 5 UI: `App.svelte` (a window), `TabStrip.svelte`, `NewTabPage.svelte`,
-  `Conversation.svelte`, `Item.svelte` (a transcript item), `ToolInput.svelte`, `Requests.svelte`,
+  `Conversation.svelte`, `Item.svelte` (a transcript item), `ContextEntries.svelte` and `ContextEntry.svelte`
+  (what else is in the context), `ToolInput.svelte`, `Requests.svelte`,
   `Composer.svelte`, `Rich.svelte` (markdown or a code block), `Todos.svelte`, `FindingsCard.svelte`,
   `FindingDetails.svelte`, `RelayCard.svelte`, `ReviewPanel.svelte`, `Dock.svelte` (the pane beside
   the transcript), `BrowserPane.svelte`, `TerminalPane.svelte`, `NextStep.svelte`, `Icon.svelte` (line
@@ -162,7 +165,8 @@ What the code does, precisely. `README.md` is the short version.
 - Items: `user` (text, images, `queued`, `relay` for a relayed review message, `at` = when it was sent), `text`, `thinking`, `tool` (name, input, `partialInput`
   while it streams, `result`, `children` = what a subagent started by it did), `compact`,
   `command_output`, `notice` (info or error), `turn` (the end of a turn that got a reply:
-  `startedAt`, `finishedAt`, `messageId`), `fork` (the end of a fork's copy).
+  `startedAt`, `finishedAt`, `messageId`), `fork` (the end of a fork's copy), `prompt` and `entries`
+  (see Context).
 - Turns: a turn starts with a user message sent while none runs or that interrupted one (one
   relayed, or sent while compacting, joins the turn), when Claude Code starts one by itself, or
   with the next queued turn; it ends at the
@@ -196,10 +200,33 @@ What the code does, precisely. `README.md` is the short version.
   return value back, and a Svelte state proxy cannot be cloned.
 - Stored user messages that Claude Code injected are classified: `<command-name>` → the command as
   a user message, `<local-command-stdout>` → command output, `<system-reminder>` and
-  `<local-command-caveat>` → hidden, `<task-notification>` → its summary as a notice,
-  `[Request interrupted by user…` → *Interrupted*, the compaction summary → a compaction divider.
+  `<local-command-caveat>` → no message (their entry shows them, see Context), `<task-notification>` → its summary as a notice,
+  `[Request interrupted by user…` → *Interrupted*, the compaction summary → a compaction divider,
+  with the summary itself in the entries after it.
 - A failed model request (an assistant message with `error`) shows as one error notice; the
   turn's result does not repeat it.
+
+### Context
+
+- The transcript also shows what the model gets besides the messages. The SDK leaves it out, so it is
+  read from Claude Code's file of the session: when the conversation is opened, and live at each
+  `message_start`, user message and `result`, and before a message is sent. Claude Code writes what it
+  adds to a request before sending it, so it lands before the reply.
+- What was sent (`context.ts`): attachments with a `rendered` text; user messages with `isMeta`, a
+  compaction's summary and other injected ones, but not those with `queueTranscriptOnly` (an attachment
+  carries them); `local_command` output; the system prompt and tools of a request (`api-request-shape`,
+  or in sessions without those records the `prompt_snapshot`), once, and later only what changed.
+  Everything else is bookkeeping, and so is any entry it does not know: the format is not documented.
+- `prompt`: the first system prompt and tools, which the view puts above the first message. `entries`: a
+  run of the other entries, one collapsed row *Added to context* that names what was sent. An entry opens
+  to the text as the model got it: Claude Code takes the `<system-reminder>` tags off system messages.
+- Items hold where each entry is in the file, not what it says; `readEntry` reads that when the user opens it.
+  Entries can hold megabytes, and long sessions have tens of thousands.
+- After a compaction `getSessionMessages` returns the summary, the messages kept and what followed.
+  Everything in the file from before those is one `entries` item with `compacted`.
+- *View → Show Entries Not Sent to the Model* (`showUnsent`, the same in every window, kept across
+  restarts, off at first) also shows the bookkeeping, marked *not sent*, and the `compacted` item, 200
+  entries at a time; an entry that was sent can then also show itself as it is in the file.
 
 ## Windows and tabs
 
@@ -630,7 +657,7 @@ What the code does, precisely. `README.md` is the short version.
 `<userData>/state.json` (`~/Library/Application Support/Kumi Code/`, or `KUMI_USER_DATA`), mode
 0600, written atomically 300 ms after a change and on quit: `{ version: 2, windows, conversations:
 { [id]: { cwd, scratch, createdAt, model, effort, permissionMode, forkedFrom?, theme? } }, recents, reviews: { [id]:
-Review }, lastPicked?: { model?, effort?, permissionMode? } }`. Another version is an error. Transcripts live where Claude Code keeps them, under `~/.claude/projects/`.
+Review }, lastPicked?: { model?, effort?, permissionMode? }, showUnsent? }`. Another version is an error. Transcripts live where Claude Code keeps them, under `~/.claude/projects/`.
 
 ## Not yet
 
