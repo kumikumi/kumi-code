@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelChoices, modelRow } from './models'
+import { isModelId, modelChoices, modelRow } from './models'
 import type { ModelOption } from './types'
 
 function row(value: string, resolvedModel: string): ModelOption {
@@ -7,6 +7,12 @@ function row(value: string, resolvedModel: string): ModelOption {
 }
 
 const models = [row('default', 'claude-opus-5-5'), row('opus', 'claude-opus-5-5'), row('sonnet', 'claude-sonnet-5-5'), row('claude-opus-4-8', 'claude-opus-4-8')]
+
+describe('isModelId', () => {
+  it('tells a model from a name that moves to newer ones', () => {
+    expect(['claude-opus-5-5', 'claude-haiku-4-5-20251001', 'opus', 'default', null].map(isModelId)).toEqual([true, true, false, false, false])
+  })
+})
 
 describe('modelChoices', () => {
   it('leaves out the Default row when another row is its model', () => {

@@ -118,6 +118,12 @@ What the code does, precisely. `README.md` is the short version.
   and left out of the commands, and a model the list no longer offers is kept (Claude Code runs
   the model it is started on). The model menu shows the model and, under *Fork with another
   model*, the others: picking one forks the whole conversation with that model.
+- The menu's `opus`, `sonnet`, ... and the default stand for the newest model of their kind, and an
+  update of Claude Code moves them. So the first message pins the conversation to the model its pick
+  stands for then (`resolvedModel`), and that id is what is stored and what Claude Code starts on; a fork
+  with another model stores the id, too. A conversation with messages but no id (from before
+  this, or a session from elsewhere) takes the model of its last main-thread reply when it is
+  loaded. New conversations start with the pick itself, so they get the newest.
 - Fork (`forkConversation`): `forkSession` copies the session, whole or up to a message
   (`upToMessageId`, the last message of a turn), into a new session in the same folder, titled
   `<title> (fork)` by the SDK; the copy gets the source's settings (or the model picked) and opens

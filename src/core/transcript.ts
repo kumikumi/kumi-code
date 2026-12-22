@@ -503,6 +503,13 @@ export function shownAsMessage(entry: FileEntry): boolean {
   return blocks.some((b) => b.type === 'tool_result') || !['hidden', 'compact'].includes(classifyStoredUserText(textOf(blocks)).kind)
 }
 
+/** The model that wrote the last main-thread reply; null when there is none. Claude Code writes its own notices as replies of `<synthetic>`. */
+export function lastModel(messages: { type?: unknown; message?: unknown; parent_tool_use_id?: unknown; isSidechain?: unknown }[]): string | null {
+  const modelOf = (m: (typeof messages)[number]): unknown => (m.message as { model?: unknown } | undefined)?.model
+  const last = messages.findLast((m) => m.type === 'assistant' && !m.parent_tool_use_id && m.isSidechain !== true && typeof modelOf(m) === 'string' && modelOf(m) !== '<synthetic>')
+  return last ? (modelOf(last) as string) : null
+}
+
 function blocksOf(content: unknown): Block[] {
   if (typeof content === 'string') return [{ type: 'text', text: content }]
   return Array.isArray(content) ? (content as Block[]) : []

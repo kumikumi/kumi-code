@@ -7,6 +7,11 @@ import type { ModelOption } from './types'
 /** The value of Claude Code's Default row. */
 const DEFAULT_ROW = 'default'
 
+/** Whether a stored model is one model for good. Others, like "opus" or null, mean the newest of a kind and move with Claude Code's updates. */
+export function isModelId(model: string | null): boolean {
+  return model?.startsWith('claude-') === true
+}
+
 /** The rows the model menu offers: the Default row only when no other row is its model. */
 export function modelChoices(models: ModelOption[]): ModelOption[] {
   const fallback = models.find((m) => m.value === DEFAULT_ROW)

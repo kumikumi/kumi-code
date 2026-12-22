@@ -27,6 +27,7 @@ import { createScratchFolder, projectName } from '../core/sessions'
 import type { StoredMessage } from '../core/transcript'
 import { wrapUpResult } from '../core/wrap-up'
 import type { Store, StoredConversation, StoredState, StoredWindow } from '../core/store'
+import { modelRow } from '@shared/models'
 import { DEFAULT_THEME, isTheme, randomTheme } from '@shared/themes'
 import type { ThemeId } from '@shared/themes'
 import { IPC } from '@shared/types'
@@ -434,7 +435,8 @@ export class Workspace {
         cwd: stored.cwd,
         scratch: stored.scratch,
         createdAt: at,
-        model: model ?? meta?.model ?? stored.model,
+        // Not the menu's name for it: with that, the copy would take its model from the replies it copied.
+        model: model ? (modelRow(meta?.models ?? [], model)?.resolvedModel ?? model) : (meta?.model ?? stored.model),
         effort: meta?.effort ?? stored.effort,
         permissionMode: meta?.permissionMode ?? stored.permissionMode,
         memory: meta?.memory ?? stored.memory ?? true,

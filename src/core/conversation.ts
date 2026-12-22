@@ -28,13 +28,13 @@ import type {
   TranscriptItem,
   UsageWindow,
 } from '@shared/types'
-import { modelRow } from '@shared/models'
+import { isModelId, modelRow } from '@shared/models'
 import { loginCommand } from './auth'
 import { contextText } from './context'
 import { agentEnvironment } from './environment'
 import { InputQueue } from './input-queue'
 import { entriesBetween, findSessionFile, SessionFile } from './session-file'
-import { shownAsMessage, TranscriptBuilder } from './transcript'
+import { lastModel, shownAsMessage, TranscriptBuilder } from './transcript'
 import type { ForkOrigin, StoredMessage } from './transcript'
 
 export interface ConversationSettings {
@@ -174,14 +174,18 @@ export class Conversation {
       if (!info) return
       const messages = await getSessionMessages(this.id, { dir: this.cwd })
       this.persisted = true
-      const { compacted, between } = entriesBetween(this.sessionFile()?.read() ?? [], new Set(messages.map((m) => m.uuid)), shownAsMessage)
+      const entries = this.sessionFile()?.read() ?? []
+      const { compacted, between } = entriesBetween(entries, new Set(messages.map((m) => m.uuid)), shownAsMessage)
       this.transcript.addCompacted(compacted)
       this.transcript.applyHistory(messages as StoredMessage[], this.fork, between)
       this.transcript.takeTasksChanged()
       this.meta.tasks = this.transcript.tasks
       this.flush()
       this.meta.title = info.customTitle ?? info.summary
-      this.emitMeta()
+      // Stored before models were pinned, or a session from elsewhere: it stays on the model that wrote it.
+      // The messages have no reply when a compaction kept none, so the whole file is searched after them.
+      if (!isModelId(this.meta.model)) this.meta.model = lastModel([...entries.map(({ entry }) => entry), ...messages]) ?? this.meta.model
+      this.settingsChanged()
     })()
     return this.loaded
   }
@@ -256,6 +260,7 @@ export class Conversation {
     const running = this.meta.status === 'running' && this.transcript.turnStartedAt !== null
     this.transcript.addUser(uuid, text, images, running, at)
     if (!running) this.transcript.startTurn(at)
+    this.pinModel()
     this.lastActivity = Date.now()
     this.flush()
     this.emitMeta()
@@ -330,6 +335,19 @@ export class Conversation {
     // The effort and mode may not suit the new model, and its default effort differs.
     await this.dropUnavailable()
     await this.readDefaultEffort()
+  }
+
+  /**
+   * Once the conversation has messages, "opus" or the default becomes the model it stands for
+   * now: an update of Claude Code can move those to a newer model, which would then go on
+   * without the earlier replies' reasoning.
+   */
+  private pinModel(): void {
+    if (!this.transcript.hasMessages || isModelId(this.meta.model)) return
+    const row = modelRow(this.meta.models, this.meta.model)
+    if (!row) return
+    this.meta.model = row.resolvedModel
+    this.settingsChanged()
   }
 
   async setEffort(effort: EffortLevel): Promise<void> {
@@ -448,6 +466,7 @@ export class Conversation {
       )
       this.meta.commands = init.commands.filter((c) => c.name !== MODEL_COMMAND).map((c) => ({ name: c.name, description: c.description, argumentHint: c.argumentHint }))
       await this.dropUnavailable()
+      this.pinModel()
       if (this.meta.model && !options.model) await q.setModel(this.meta.model)
       await this.readDefaultEffort()
       this.lastActivity = Date.now()

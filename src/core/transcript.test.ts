@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { TranscriptItem } from '@shared/types'
 import type { FileEntry, LocatedEntry } from './session-file'
-import { classifyStoredUserText, TranscriptBuilder } from './transcript'
+import { classifyStoredUserText, lastModel, TranscriptBuilder } from './transcript'
 
 const start = (id: string) => ({ type: 'message_start', message: { id } })
 const blockStart = (index: number, content_block: Record<string, unknown>) => ({ type: 'content_block_start', index, content_block })
 const delta = (index: number, d: Record<string, unknown>) => ({ type: 'content_block_delta', index, delta: d })
+
+describe('lastModel', () => {
+  it('is the model of the last reply, not of a subagent or a notice', () => {
+    const reply = (model: string, more = {}) => ({ type: 'assistant', message: { model }, ...more })
+    expect(lastModel([reply('claude-fable-5-2'), reply('claude-opus-5-5'), reply('claude-haiku-5-5', { parent_tool_use_id: 't1' }), reply('claude-haiku-5-5', { isSidechain: true }), reply('<synthetic>'), { type: 'user', message: {} }])).toBe('claude-opus-5-5')
+    expect(lastModel([{ type: 'user', message: {} }])).toBeNull()
+  })
+})
 
 describe('TranscriptBuilder', () => {
   it('streams text and thinking, then settles them with the complete message', () => {
