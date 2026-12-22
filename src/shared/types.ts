@@ -322,6 +322,8 @@ export interface ConversationMeta {
   /** The effort Claude Code applies while `effort` is null; null when unknown or the model takes none. */
   defaultEffort: EffortLevel | null
   permissionMode: PermissionMode
+  /** Claude Code's auto memory. A change restarts an idle process; during a turn, once the turn ends. */
+  memory: boolean
   models: ModelOption[]
   commands: CommandOption[]
   /** Share of the context window the last request used, 0-100. */
@@ -423,6 +425,7 @@ export const IPC = {
   setModel: 'conversation:set-model',
   setEffort: 'conversation:set-effort',
   setPermissionMode: 'conversation:set-permission-mode',
+  setMemory: 'conversation:set-memory',
   setTheme: 'conversation:set-theme',
   setDraft: 'conversation:set-draft',
   showConversation: 'conversation:show',
@@ -517,6 +520,7 @@ export interface KumiApi extends CodeApi {
   setModel(conversationId: string, model: string): Promise<void>
   setEffort(conversationId: string, effort: EffortLevel): Promise<void>
   setPermissionMode(conversationId: string, mode: PermissionMode): Promise<void>
+  setMemory(conversationId: string, on: boolean): Promise<void>
   setTheme(conversationId: string, theme: ThemeId): Promise<void>
   setDraft(conversationId: string, draft: string): void
   /** Switches to the conversation's tab, or opens it in a new tab of this window. */

@@ -189,6 +189,11 @@
     headerError = null
     api.forkConversation(id, null, null).catch((err: unknown) => (headerError = errorMessage(err)))
   }
+
+  function toggleMemory(on: boolean): void {
+    headerError = null
+    api.setMemory(id, on).catch((err: unknown) => (headerError = errorMessage(err)))
+  }
 </script>
 
 {#if !meta}
@@ -220,6 +225,18 @@
       <span class="project-label" title={meta.cwd}>{meta.project ?? 'No project'} <span class="muted">{tildify(meta.cwd)}</span></span>
       {#if headerError}<span class="notice error">{headerError}</span>{/if}
       <div class="pane-toggles">
+        <button
+          class="ghost memory-toggle"
+          role="switch"
+          aria-checked={meta.memory}
+          aria-label="Memory"
+          data-tip={meta.status === 'running' ? 'A change applies once the turn ends' : 'Claude Code’s auto memory: notes it keeps across conversations'}
+          onclick={() => toggleMemory(!meta.memory)}
+        >
+          Memory
+          <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+          <span class="memory-state" aria-hidden="true">{meta.memory ? 'ON' : 'OFF'}</span>
+        </button>
         <ThemePicker conversationId={id} {theme} onpreview={(t) => (preview = t)} onerror={(message) => (headerError = message)} />
         {#if meta.hasMessages}
           <button class="ghost icon-button header-fork" aria-label="Fork" data-tip={forkBlocked ? 'Fork once the turn ends' : 'Fork conversation'} disabled={forkBlocked} onclick={fork}>

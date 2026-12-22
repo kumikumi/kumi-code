@@ -70,7 +70,7 @@ export interface Win {
 const IDLE_STOP_MS = 15 * 60_000
 const EXIT_TIMEOUT_MS = 10_000
 const DEFAULT_SIZE = { width: 1100, height: 820 }
-const DEFAULT_SETTINGS: ConversationSettings = { model: null, effort: null, permissionMode: 'default' }
+const DEFAULT_SETTINGS: ConversationSettings = { model: null, effort: null, permissionMode: 'default', memory: true }
 
 export interface WorkspaceOptions {
   store: Store
@@ -426,6 +426,7 @@ export class Workspace {
         model: model ?? meta?.model ?? stored.model,
         effort: meta?.effort ?? stored.effort,
         permissionMode: meta?.permissionMode ?? stored.permissionMode,
+        memory: meta?.memory ?? stored.memory ?? true,
         forkedFrom: { id, title, at, lastAt: Number.isNaN(lastAt) ? null : lastAt },
         // It opens beside its source, so it takes another color.
         theme: randomTheme(stored.theme ?? DEFAULT_THEME),
@@ -794,7 +795,7 @@ export class Workspace {
     if (existing) return existing
     const stored = this.opts.store.get().conversations[id]
     if (!stored) throw new Error(`Unknown conversation ${id}`)
-    const settings = { model: stored.model, effort: stored.effort, permissionMode: stored.permissionMode }
+    const settings = { model: stored.model, effort: stored.effort, permissionMode: stored.permissionMode, memory: stored.memory ?? true }
     const conversation = new Conversation(id, stored.cwd, projectName(stored.cwd, this.opts.scratchRoot), settings, stored.forkedFrom ?? null, {
       onMeta: (meta) => {
         const was = this.lastStatus.get(id)

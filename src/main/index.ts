@@ -68,6 +68,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.setModel, (_e, id: string, model: string) => workspace.conversation(id).setModel(model))
   ipcMain.handle(IPC.setEffort, (_e, id: string, effort: EffortLevel) => workspace.conversation(id).setEffort(effort))
   ipcMain.handle(IPC.setPermissionMode, (_e, id: string, mode: PermissionMode) => workspace.conversation(id).setPermissionMode(mode))
+  ipcMain.handle(IPC.setMemory, (_e, id: string, on: boolean) => workspace.conversation(id).setMemory(on === true))
   ipcMain.handle(IPC.setTheme, (_e, id: string, theme: ThemeId) => workspace.setTheme(id, theme))
   ipcMain.on(IPC.setDraft, (_e, id: string, draft: string) => workspace.conversation(id).setDraft(draft))
   ipcMain.handle(IPC.showConversation, (e, id: string) => workspace.showConversation(win(e), id))

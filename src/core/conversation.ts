@@ -37,6 +37,8 @@ export interface ConversationSettings {
   model: string | null
   effort: EffortLevel | null
   permissionMode: PermissionMode
+  /** Claude Code's auto memory: the notes it reads and writes in the project's memory folder. */
+  memory: boolean
 }
 
 /** What Kumi Code adds to Claude Code: its own tools, which tools run without asking, and instructions. */
@@ -108,6 +110,8 @@ export class Conversation {
   /** Context the last main-thread request used, in tokens, and its model. */
   private contextTokens: number | null = null
   private contextModel: string | null = null
+  /** The memory setting the running process started with: Claude Code reads it only when it starts. */
+  private spawnedMemory: boolean | null = null
 
   constructor(
     readonly id: string,
@@ -131,6 +135,7 @@ export class Conversation {
       effort: settings.effort,
       defaultEffort: null,
       permissionMode: settings.permissionMode,
+      memory: settings.memory,
       models: [],
       commands: [],
       contextPercent: null,
@@ -176,10 +181,28 @@ export class Conversation {
   /** Starts the Claude Code process if it is not running. */
   start(): Promise<void> {
     if (this.q) return Promise.resolve()
-    this.starting ??= this.spawn().finally(() => {
-      this.starting = null
-    })
+    this.starting ??= this.launch(Promise.resolve())
     return this.starting
+  }
+
+  /** Starts a process once `after` settles. The memory setting may change while it starts. */
+  private launch(after: Promise<void>): Promise<void> {
+    return after
+      .then(() => this.spawn())
+      .finally(() => {
+        this.starting = null
+        this.restartIfStale()
+      })
+  }
+
+  /** Restarts an idle process that started with another memory setting. A running turn is let finish first. */
+  private restartIfStale(): void {
+    if (!this.q || this.starting || this.meta.status !== 'idle' || this.spawnedMemory === this.meta.memory) return
+    // stop() settles once the old process has exited: until then it may still write to the session the new one resumes.
+    this.starting = this.launch(this.stop())
+    this.starting.catch(() => {
+      // The conversation shows the error itself.
+    })
   }
 
   /** Sends what the user wrote in the composer. */
@@ -313,6 +336,13 @@ export class Conversation {
     this.events.onPick({ permissionMode: mode })
   }
 
+  /** Not carried to new conversations, which start with memory on. */
+  setMemory(on: boolean): void {
+    this.meta.memory = on
+    this.settingsChanged()
+    this.restartIfStale()
+  }
+
   setDraft(draft: string): void {
     this.meta.draft = draft
   }
@@ -368,6 +398,8 @@ export class Conversation {
       // Claude Code echoes each message sent with images as it keeps them, which the transcript shows.
       extraArgs: { 'replay-user-messages': null },
       thinking: { type: 'adaptive', display: 'summarized' },
+      // The flag settings layer, above the user's and project's own settings files.
+      settings: { autoMemoryEnabled: this.meta.memory },
       env: agentEnvironment(),
       // Kumi Code starts the process itself to know when it has exited.
       spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
@@ -387,6 +419,7 @@ export class Conversation {
     if (this.persisted) options.resume = this.id
     else options.sessionId = this.id
 
+    this.spawnedMemory = this.meta.memory
     const q = query({ prompt: input, options })
     this.q = q
     this.input = input
@@ -494,6 +527,7 @@ export class Conversation {
         // Running → idle → running would read as a turn that ended without the user, e.g. to the review loop.
         if (this.cut) this.settleCut(true)
         else this.setStatus(more ? 'running' : 'idle')
+        this.restartIfStale()
         void this.refreshTitle()
         return
       }
@@ -645,7 +679,7 @@ export class Conversation {
   }
 
   private settingsChanged(): void {
-    this.events.onSettings({ model: this.meta.model, effort: this.meta.effort, permissionMode: this.meta.permissionMode })
+    this.events.onSettings({ model: this.meta.model, effort: this.meta.effort, permissionMode: this.meta.permissionMode, memory: this.meta.memory })
     this.emitMeta()
   }
 

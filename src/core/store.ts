@@ -36,6 +36,8 @@ export interface StoredConversation {
   model: string | null
   effort: EffortLevel | null
   permissionMode: PermissionMode
+  /** Claude Code's auto memory. Absent: on (stored before memory could be turned off). */
+  memory?: boolean
   forkedFrom?: ForkOrigin
   /** Absent: the default theme. New conversations get one; older ones and sessions opened from elsewhere have none until picked. */
   theme?: ThemeId
